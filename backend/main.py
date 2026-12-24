@@ -11,6 +11,9 @@ from typing import Literal
 import io
 
 from fastapi.middleware.cors import CORSMiddleware
+from database import SessionLocal, PredictionHistory
+
+
 
 DATA_PATH = (
     Path(__file__).resolve().parent.parent
@@ -172,23 +175,51 @@ def health():
 # 7. Churn prediction endpoint
 
 @app.post("/predict")
-from database import SessionLocal, PredictionHistory
-
-db = SessionLocal()
-
-try:
-    record = PredictionHistory(
-        prediction=int(prediction),
-        churn_probability=float(churn_probability)
-    )
-
-    db.add(record)
-    db.commit()
-
-finally:
-    db.close()
-    
 def predict_churn(customer: CustomerData):
+
+    try:
+        customer_data = customer.model_dump()
+        input_df = pd.DataFrame([customer_data])
+
+        probability = float(
+            model.predict_proba(input_df)[0][1]
+        )
+
+        prediction = int(probability >= THRESHOLD)
+
+        message = (
+            "Customer is predicted to churn"
+            if prediction == 1
+            else "Customer is predicted not to churn"
+        )
+
+        # Save prediction in database
+        db = SessionLocal()
+
+        try:
+            record = PredictionHistory(
+                prediction=prediction,
+                churn_probability=probability
+            )
+
+            db.add(record)
+            db.commit()
+
+        finally:
+            db.close()
+
+        return {
+            "prediction": prediction,
+            "churn_probability": round(probability, 4),
+            "threshold": THRESHOLD,
+            "message": message
+        }
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=str(e)
+        )
 
     try:
 
